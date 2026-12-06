@@ -1,0 +1,22 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+
+# Environments
+.venv/
+venv/
+env/
+
+# Data, Logs & Recordings
+*.pkl
+dataset.pkl
+recordings/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "emg_data_record"
+version = "0.1.0"
+description = "Utilities and handlers for EMG dataset recording and processing"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "pydantic",
+    "scipy",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+emg_data_record = ["py.typed"]
+
+[tool.mypy]
+mypy_path = "src"

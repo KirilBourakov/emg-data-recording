@@ -1,0 +1,4 @@
+numpy
+pydantic
+scipy
+# Note: libemg is installed locally from ./libemg (e.g. pip install -e ./libemg)
