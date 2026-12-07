@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Utilities and handlers for EMG dataset recording and processing"
 requires-python = ">=3.9"
 dependencies = [
+    "dearpygui",
     "numpy",
     "pydantic",
     "scipy",

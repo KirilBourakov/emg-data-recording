@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass
 
 from emg_data_record.data.types import PydanticF64Array
@@ -12,13 +12,18 @@ from emg_data_record.data_handler.types import DataHandlerOutput, RecordingTrigg
 class RecordingFileRegions:
     start: float
     end: float
+    kind: str = "gesture"
+    label: str = ""
 
 
 @dataclass(config=ConfigDict(arbitrary_types_allowed=True))
 class RecordingFileContents:
     emg: PydanticF64Array
     timestamps: PydanticF64Array
-    regions: list[RecordingFileRegions]
+    regions: list[RecordingFileRegions] = Field(default_factory=list)
+    subject_id: str = ""
+    sampling_rate: float = 200.0
+    notes: str = ""
 
 
 class RecordingDataHandler(OfflineCapableAbstractDataHandler):
