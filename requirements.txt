@@ -2,4 +2,5 @@ dearpygui
 numpy
 pydantic
 scipy
+h5py
 # Note: libemg is installed locally from ./libemg (e.g. pip install -e ./libemg)
