@@ -3,8 +3,8 @@ import numpy as np
 import numpy.typing as npt
 
 from emg_data_record.data_handler import CompatibleOnlineDataHandler
-from libemg.libemg.streamers import myo_streamer
-from types import RecordingType
+from libemg.streamers import myo_streamer
+from .types import RecordingType
 
 
 class RecordData:
@@ -24,6 +24,7 @@ class RecordData:
         self.emg_data: list[npt.NDArray[np.float64]] = []
         self.types: list[npt.NDArray[np.int8]] = []
         self._buffered_samples: int = 0
+        self._total_recorded_samples: int = 0
 
         self.curr_type: RecordingType = RecordingType.GENERAL_ADL
         self.last_count: int = 0
@@ -56,6 +57,7 @@ class RecordData:
         self.emg_data.clear()
         self.types.clear()
         self._buffered_samples = 0
+        self._total_recorded_samples = 0
         self.last_count = self.odh.get_data(N=0, filter=False).count
 
     def poll(self):
@@ -76,6 +78,7 @@ class RecordData:
             self.emg_data.append(new_samples)
             self.types.append(np.full(actual_num, self.curr_type.value, dtype=np.int8))
             self._buffered_samples += actual_num
+            self._total_recorded_samples += actual_num
             self.last_count = new_count
 
             if self._buffered_samples >= self.flush_interval:
@@ -119,3 +122,25 @@ class RecordData:
     def change_activity(self, activity: RecordingType):
         self.poll()
         self.curr_type = activity
+
+    @property
+    def is_recording(self) -> bool:
+        return self._file is not None
+
+    @property
+    def recorded_samples(self) -> int:
+        return self._total_recorded_samples
+
+    def get_live_data(self, n_samples: int) -> npt.NDArray[np.float64]:
+        dh_out = self.odh.get_data(N=n_samples, filter=False)
+        emg = np.asarray(dh_out.emg, dtype=np.float64)
+        if emg.ndim != 2 or emg.shape[0] == 0:
+            return np.zeros((n_samples, self.n_channels), dtype=np.float64)
+        return emg[::-1]
+
+    def close(self) -> None:
+        try:
+            self.stop_recording()
+        finally:
+            if self.streamer is not None:
+                self.streamer.stop()
