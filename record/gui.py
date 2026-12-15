@@ -1,5 +1,6 @@
 """Small DearPyGui frontend for live EMG viewing and tagged recording."""
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 import time
@@ -19,7 +20,7 @@ class RecorderGUI:
     def __init__(
         self,
         recorder: RecordData,
-        output_dir: Path = DEFAULT_OUTPUT_DIR,
+        output_dir: Path | str = DEFAULT_OUTPUT_DIR,
         window_seconds: float = 2.0,
         channel_spacing: float = 250.0,
     ) -> None:
@@ -29,7 +30,7 @@ class RecorderGUI:
         self.window_samples = max(1, int(round(recorder.sample_rate * window_seconds)))
         self.channel_spacing = channel_spacing
 
-        self._x_vals = np.linspace(
+        self._x_vals: list[float] = np.linspace(
             -self.window_seconds, 0.0, self.window_samples
         ).tolist()
         self._active_tag_theme: int | str = 0
@@ -39,88 +40,99 @@ class RecorderGUI:
 
     @staticmethod
     def _make_button_theme(rgb: tuple[int, int, int]) -> int | str:
-        with dpg.theme() as theme_id:
-            with dpg.theme_component(dpg.mvButton):
-                dpg.add_theme_color(dpg.mvThemeCol_Button, rgb)
-                dpg.add_theme_color(
-                    dpg.mvThemeCol_ButtonHovered,
-                    tuple(min(255, c + 20) for c in rgb),
-                )
-                dpg.add_theme_color(
-                    dpg.mvThemeCol_ButtonActive,
-                    tuple(max(0, c - 20) for c in rgb),
-                )
+        theme_id = dpg.add_theme()
+        component_id = dpg.add_theme_component(dpg.mvButton, parent=theme_id)
+        r, g, b = rgb
+        hovered = (min(255, r + 20), min(255, g + 20), min(255, b + 20))
+        active = (max(0, r - 20), max(0, g - 20), max(0, b - 20))
+        dpg.add_theme_color(dpg.mvThemeCol_Button, rgb, parent=component_id)
+        dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, hovered, parent=component_id)
+        dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, active, parent=component_id)
         return theme_id
 
     @staticmethod
     def _tag_btn_id(rec_type: RecordingType) -> str:
         return f"tag_btn_{rec_type.name}"
 
+    def _make_tag_callback(self, rec_type: RecordingType) -> Callable[[], None]:
+        def _callback() -> None:
+            self._on_tag_select(rec_type)
+
+        return _callback
+
     def _build_ui(self) -> None:
         self._active_tag_theme = self._make_button_theme((38, 138, 78))
 
-        with dpg.window(tag="main_window", label="EMG Recorder"):
-            with dpg.group(horizontal=True):
-                dpg.add_input_text(
-                    tag="prefix_input",
-                    label="File Prefix",
-                    default_value="recording",
-                    width=140,
-                )
-                dpg.add_button(
-                    tag="start_btn",
-                    label="Start Recording",
-                    callback=self._on_start,
-                )
-                dpg.add_button(
-                    tag="stop_btn",
-                    label="Stop Recording",
-                    callback=self._on_stop,
-                    enabled=False,
-                )
-                dpg.add_text(self._status_msg, tag="status_text")
+        main_window = dpg.add_window(tag="main_window", label="EMG Recorder")
 
-            dpg.add_spacer(height=6)
+        controls_group = dpg.add_group(horizontal=True, parent=main_window)
+        dpg.add_input_text(
+            tag="prefix_input",
+            label="File Prefix",
+            default_value="recording",
+            width=140,
+            parent=controls_group,
+        )
+        dpg.add_button(
+            tag="start_btn",
+            label="Start Recording",
+            callback=self._on_start,
+            parent=controls_group,
+        )
+        dpg.add_button(
+            tag="stop_btn",
+            label="Stop Recording",
+            callback=self._on_stop,
+            enabled=False,
+            parent=controls_group,
+        )
+        dpg.add_text(self._status_msg, tag="status_text", parent=controls_group)
 
-            with dpg.group(horizontal=True):
-                dpg.add_text("Tag:")
-                for rec_type in RecordingType:
-                    dpg.add_button(
-                        tag=self._tag_btn_id(rec_type),
-                        label=rec_type.name,
-                        width=130,
-                        height=34,
-                        callback=self._on_tag_click,
-                        user_data=rec_type,
-                    )
+        dpg.add_spacer(height=6, parent=main_window)
 
-            dpg.add_spacer(height=6)
+        tags_group = dpg.add_group(horizontal=True, parent=main_window)
+        dpg.add_text("Tag:", parent=tags_group)
+        for rec_type in RecordingType:
+            dpg.add_button(
+                tag=self._tag_btn_id(rec_type),
+                label=rec_type.name,
+                width=130,
+                height=34,
+                callback=self._make_tag_callback(rec_type),
+                parent=tags_group,
+            )
 
-            n_channels = self.recorder.n_channels
-            spacing = self.channel_spacing
-            with dpg.plot(
-                label=f"Live {n_channels}-Channel EMG",
-                height=-1,
-                width=-1,
-            ):
-                dpg.add_plot_axis(dpg.mvXAxis, label="Time (s)", tag="x_axis")
-                dpg.set_axis_limits("x_axis", -self.window_seconds, 0.0)
+        dpg.add_spacer(height=6, parent=main_window)
 
-                with dpg.plot_axis(dpg.mvYAxis, label="Channels", tag="y_axis"):
-                    dpg.set_axis_limits(
-                        "y_axis", -spacing * 0.6, (n_channels - 0.4) * spacing
-                    )
-                    dpg.set_axis_ticks(
-                        "y_axis",
-                        tuple((f"Ch {ch}", ch * spacing) for ch in range(n_channels)),
-                    )
-                    for ch in range(n_channels):
-                        dpg.add_line_series(
-                            self._x_vals,
-                            [ch * spacing] * self.window_samples,
-                            label=f"Ch {ch}",
-                            tag=f"ch_{ch}",
-                        )
+        n_channels = self.recorder.n_channels
+        spacing = self.channel_spacing
+        plot_id = dpg.add_plot(
+            label=f"Live {n_channels}-Channel EMG",
+            height=-1,
+            width=-1,
+            parent=main_window,
+        )
+        x_axis = dpg.add_plot_axis(
+            dpg.mvXAxis, label="Time (s)", tag="x_axis", parent=plot_id
+        )
+        dpg.set_axis_limits(x_axis, -self.window_seconds, 0.0)
+
+        y_axis = dpg.add_plot_axis(
+            dpg.mvYAxis, label="Channels", tag="y_axis", parent=plot_id
+        )
+        dpg.set_axis_limits(y_axis, -spacing * 0.6, (n_channels - 0.4) * spacing)
+        dpg.set_axis_ticks(
+            y_axis,
+            tuple((f"Ch {ch}", ch * spacing) for ch in range(n_channels)),
+        )
+        for ch in range(n_channels):
+            dpg.add_line_series(
+                self._x_vals,
+                [ch * spacing] * self.window_samples,
+                label=f"Ch {ch}",
+                tag=f"ch_{ch}",
+                parent=y_axis,
+            )
 
         self._refresh_tag_highlights()
 
@@ -136,7 +148,8 @@ class RecorderGUI:
         dpg.configure_item("prefix_input", enabled=not recording)
 
     def _next_filepath(self) -> Path:
-        raw_prefix = str(dpg.get_value("prefix_input") or "").strip()
+        raw_val = dpg.get_value("prefix_input")
+        raw_prefix = raw_val.strip() if isinstance(raw_val, str) else ""
         prefix = "".join(
             c if c.isalnum() or c in ("-", "_") else "_" for c in raw_prefix
         ).strip("_")
@@ -150,7 +163,7 @@ class RecorderGUI:
             return
         self.output_dir.mkdir(parents=True, exist_ok=True)
         filepath = self._next_filepath()
-        self.recorder.start_recording(str(filepath))
+        self.recorder.start_recording(filepath)
         self._current_filepath = filepath
         self._recording_started_at = time.monotonic()
         self._set_recording_controls(recording=True)
@@ -169,9 +182,7 @@ class RecorderGUI:
         self._status_msg = f"Saved {name} ({samples} samples)"
         dpg.set_value("status_text", self._status_msg)
 
-    def _on_tag_click(
-        self, sender: int | str, app_data: object, rec_type: RecordingType
-    ) -> None:
+    def _on_tag_select(self, rec_type: RecordingType) -> None:
         self.recorder.change_activity(rec_type)
         self._refresh_tag_highlights()
 
@@ -181,12 +192,13 @@ class RecorderGUI:
 
         live = self.recorder.get_live_data(self.window_samples)
         n_channels = self.recorder.n_channels
-        if live.shape[0] < self.window_samples:
+        rows = min(live.shape[0], self.window_samples)
+        cols = min(live.shape[1], n_channels)
+        if rows != self.window_samples or cols != n_channels:
             padded = np.zeros((self.window_samples, n_channels), dtype=np.float64)
-            padded[-live.shape[0] :, :] = live[:, :n_channels]
+            if rows > 0 and cols > 0:
+                padded[-rows:, :cols] = live[-rows:, :cols]
             live = padded
-        elif live.shape[0] > self.window_samples:
-            live = live[-self.window_samples :, :n_channels]
 
         for ch in range(n_channels):
             y_vals = (live[:, ch] + ch * self.channel_spacing).tolist()

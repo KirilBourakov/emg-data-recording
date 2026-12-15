@@ -1,3 +1,6 @@
+from pathlib import Path
+from typing import Protocol
+
 import h5py
 import numpy as np
 import numpy.typing as npt
@@ -23,17 +26,17 @@ class RecordData:
 
         self.emg_data: list[npt.NDArray[np.float64]] = []
         self.types: list[npt.NDArray[np.int8]] = []
-        self._buffered_samples: int = 0
-        self._total_recorded_samples: int = 0
+        self._buffered_samples = 0
+        self._total_recorded_samples = 0
 
-        self.curr_type: RecordingType = RecordingType.GENERAL_ADL
-        self.last_count: int = 0
+        self.curr_type = RecordingType.GENERAL_ADL
+        self.last_count = 0
 
         self._file: h5py.File | None = None
         self._emg_ds: h5py.Dataset | None = None
         self._type_ds: h5py.Dataset | None = None
 
-    def start_recording(self, filepath: str):
+    def start_recording(self, filepath: str | Path) -> None:
         if self._file is not None:
             raise RuntimeError("Recording is already active.")
 
@@ -60,7 +63,7 @@ class RecordData:
         self._total_recorded_samples = 0
         self.last_count = self.odh.get_data(N=0, filter=False).count
 
-    def poll(self):
+    def poll(self) -> None:
         if self._file is None:
             return
 
@@ -69,14 +72,20 @@ class RecordData:
         num_new = new_count - self.last_count
 
         if num_new > 0:
-            new_samples = dh_out.emg[:num_new, :][::-1].copy()
+            new_samples = np.asarray(
+                dh_out.emg[:num_new, :][::-1], dtype=np.float64
+            ).copy()
             actual_num = len(new_samples)
 
             if actual_num < num_new:
-                print(f"Warning: dropped {num_new - actual_num} samples (buffer overflow).")
+                print(
+                    f"Warning: dropped {num_new - actual_num} samples (buffer overflow)."
+                )
 
             self.emg_data.append(new_samples)
-            self.types.append(np.full(actual_num, self.curr_type.value, dtype=np.int8))
+            self.types.append(
+                np.full(actual_num, self.curr_type.value, dtype=np.int8)
+            )
             self._buffered_samples += actual_num
             self._total_recorded_samples += actual_num
             self.last_count = new_count
@@ -84,8 +93,13 @@ class RecordData:
             if self._buffered_samples >= self.flush_interval:
                 self.flush()
 
-    def flush(self):
-        if self._file is None or self._buffered_samples == 0:
+    def flush(self) -> None:
+        if (
+            self._file is None
+            or self._emg_ds is None
+            or self._type_ds is None
+            or self._buffered_samples == 0
+        ):
             return
 
         emg_chunk = np.concatenate(self.emg_data, axis=0)
@@ -106,7 +120,7 @@ class RecordData:
         self.types.clear()
         self._buffered_samples = 0
 
-    def stop_recording(self):
+    def stop_recording(self) -> None:
         if self._file is None:
             return
 
@@ -119,7 +133,7 @@ class RecordData:
             self._emg_ds = None
             self._type_ds = None
 
-    def change_activity(self, activity: RecordingType):
+    def change_activity(self, activity: RecordingType) -> None:
         self.poll()
         self.curr_type = activity
 
@@ -144,3 +158,4 @@ class RecordData:
         finally:
             if self.streamer is not None:
                 self.streamer.stop()
+                self.streamer = None
